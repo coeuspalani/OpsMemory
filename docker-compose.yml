@@ -1,0 +1,278 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: opsmemory-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-opsmemory}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opsmemory_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-opsmemory}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - opsmemory_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-opsmemory} -d ${POSTGRES_DB:-opsmemory}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks:
+      - opsmemory-net
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: opsmemory-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SERVICE_NAME: opsmemory-backend
+      PORT: 4000
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-opsmemory}:${POSTGRES_PASSWORD:-opsmemory_dev_password}@postgres:5432/${POSTGRES_DB:-opsmemory}
+      DEFAULT_TENANT_ID: ${DEFAULT_TENANT_ID:-default}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      GROQ_TIMEOUT_MS: ${GROQ_TIMEOUT_MS:-15000}
+      HINDSIGHT_API_URL: ${HINDSIGHT_API_URL:-}
+      HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:-}
+      HINDSIGHT_TIMEOUT_MS: ${HINDSIGHT_TIMEOUT_MS:-10000}
+      HINDSIGHT_RECALL_MIN_SCORE: ${HINDSIGHT_RECALL_MIN_SCORE:-0.3}
+      MONITORING_TIMEOUT_MS: ${MONITORING_TIMEOUT_MS:-8000}
+      ORCHESTRATOR_STAGE_TIMEOUT_MS: ${ORCHESTRATOR_STAGE_TIMEOUT_MS:-30000}
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+      GRAFANA_URL: http://grafana:3000
+      PROMETHEUS_TARGETS_FILE: /etc/opsmemory/prometheus-targets/dynamic-services.json
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./infra/prometheus/targets:/etc/opsmemory/prometheus-targets
+    ports:
+      - "${PORT:-4000}:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    labels:
+      opsmemory.logs: "true"
+      opsmemory.service: "opsmemory-backend"
+    networks:
+      - opsmemory-net
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:4000}
+        NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-OpsMemory}
+    container_name: opsmemory-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    networks:
+      - opsmemory-net
+
+  user-service:
+    build:
+      context: .
+      dockerfile: services/Dockerfile.service
+      args:
+        SERVICE_DIR: user-service
+    container_name: opsmemory-user-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: simulation
+      PORT: 4101
+      DB_POOL_MAX: 12
+      NATURAL_CHAOS_ENABLED: ${NATURAL_CHAOS_ENABLED:-false}
+    ports:
+      - "4101:4101"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4101/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      opsmemory.logs: "true"
+      opsmemory.service: "user-service"
+    networks:
+      - opsmemory-net
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: services/Dockerfile.service
+      args:
+        SERVICE_DIR: payment-service
+    container_name: opsmemory-payment-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: simulation
+      PORT: 4103
+      DB_POOL_MAX: 10
+      NATURAL_CHAOS_ENABLED: ${NATURAL_CHAOS_ENABLED:-false}
+    ports:
+      - "4103:4103"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4103/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      opsmemory.logs: "true"
+      opsmemory.service: "payment-service"
+    networks:
+      - opsmemory-net
+
+  order-service:
+    build:
+      context: .
+      dockerfile: services/Dockerfile.service
+      args:
+        SERVICE_DIR: order-service
+    container_name: opsmemory-order-service
+    restart: unless-stopped
+    depends_on:
+      user-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+    environment:
+      NODE_ENV: simulation
+      PORT: 4102
+      DB_POOL_MAX: 12
+      USER_SERVICE_URL: http://user-service:4101
+      PAYMENT_SERVICE_URL: http://payment-service:4103
+      DOWNSTREAM_TIMEOUT_MS: 4000
+      NATURAL_CHAOS_ENABLED: ${NATURAL_CHAOS_ENABLED:-false}
+    ports:
+      - "4102:4102"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4102/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      opsmemory.logs: "true"
+      opsmemory.service: "order-service"
+    networks:
+      - opsmemory-net
+
+  traffic-generator:
+    build:
+      context: .
+      dockerfile: services/Dockerfile.service
+      args:
+        SERVICE_DIR: traffic-generator
+    container_name: opsmemory-traffic-generator
+    restart: unless-stopped
+    depends_on:
+      order-service:
+        condition: service_healthy
+    environment:
+      USER_SERVICE_URL: http://user-service:4101
+      ORDER_SERVICE_URL: http://order-service:4102
+      TRAFFIC_INTERVAL_MS: ${TRAFFIC_INTERVAL_MS:-2000}
+    labels:
+      opsmemory.logs: "true"
+      opsmemory.service: "traffic-generator"
+    networks:
+      - opsmemory-net
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: opsmemory-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/targets:/etc/prometheus/targets:ro
+      - opsmemory_prometheus_data:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "9090:9090"
+    depends_on:
+      - user-service
+      - order-service
+      - payment-service
+    networks:
+      - opsmemory-net
+
+  loki:
+    image: grafana/loki:3.2.1
+    container_name: opsmemory-loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./infra/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
+      - opsmemory_loki_data:/loki
+    ports:
+      - "3100:3100"
+    networks:
+      - opsmemory-net
+
+  promtail:
+    image: grafana/promtail:3.2.1
+    container_name: opsmemory-promtail
+    restart: unless-stopped
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./infra/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+    networks:
+      - opsmemory-net
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: opsmemory-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+      - loki
+      - backend
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_UNIFIED_ALERTING_ENABLED: "true"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - opsmemory_grafana_data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    networks:
+      - opsmemory-net
+
+volumes:
+  opsmemory_pgdata:
+    driver: local
+  opsmemory_prometheus_data:
+    driver: local
+  opsmemory_loki_data:
+    driver: local
+  opsmemory_grafana_data:
+    driver: local
+
+networks:
+  opsmemory-net:
+    driver: bridge

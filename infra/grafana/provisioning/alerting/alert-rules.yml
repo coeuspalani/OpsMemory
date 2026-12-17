@@ -1,0 +1,247 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: opsmemory-microservice-slos
+    folder: OpsMemory Alerts
+    interval: 10s
+    rules:
+      - uid: opsmemory-high-5xx-rate
+        title: HighHttp5xxErrorRate
+        condition: C
+        for: 20s
+        noDataState: OK
+        execErrState: KeepLast
+        labels:
+          severity: SEV1
+          environment: simulation
+        annotations:
+          summary: "High HTTP 5xx error rate detected on {{ $labels.service }}"
+          description: "Service {{ $labels.service }} exceeded 5% HTTP 5xx error rate over the last 1m."
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 120
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'sum by (service) (rate(http_errors_total[1m])) / clamp_min(sum by (service) (rate(http_requests_total[1m])), 0.001)'
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    params: [0.05]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+
+      - uid: opsmemory-high-latency-p95
+        title: HighResponseLatencyP95
+        condition: C
+        for: 20s
+        noDataState: OK
+        execErrState: KeepLast
+        labels:
+          severity: SEV2
+          environment: simulation
+        annotations:
+          summary: "Elevated P95 response latency on {{ $labels.service }}"
+          description: "Service {{ $labels.service }} P95 HTTP request latency exceeded 1.0 second."
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 120
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket{route!="/metrics"}[1m])))'
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    params: [1]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+
+      - uid: opsmemory-high-cpu
+        title: HighCpuUtilization
+        condition: C
+        for: 20s
+        noDataState: OK
+        execErrState: KeepLast
+        labels:
+          severity: SEV2
+          environment: simulation
+        annotations:
+          summary: "High CPU utilization on {{ $labels.service }}"
+          description: "CPU utilization on {{ $labels.service }} exceeded 75%."
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 120
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'max by (service) (process_cpu_utilization_percent)'
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    params: [75]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+
+      - uid: opsmemory-db-exhaustion
+        title: DatabaseConnectionExhaustion
+        condition: C
+        for: 20s
+        noDataState: OK
+        execErrState: KeepLast
+        labels:
+          severity: SEV1
+          environment: simulation
+        annotations:
+          summary: "Database connection pool exhaustion on {{ $labels.service }}"
+          description: "Database connection pool utilization on {{ $labels.service }} reached >= 85%."
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 120
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'max by (service) (db_connection_utilization_ratio)'
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    params: [0.85]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+
+      - uid: opsmemory-service-unavailable
+        title: ServiceUnavailable
+        condition: C
+        for: 20s
+        noDataState: Alerting
+        execErrState: Alerting
+        labels:
+          severity: SEV1
+          environment: simulation
+        annotations:
+          summary: "Service availability degraded on {{ $labels.service }}"
+          description: "Service {{ $labels.service }} reported unavailable (service_availability == 0 or scrape down)."
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 120
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: 'min by (service) (service_availability) or min by (service) (up{service!=""})'
+              instant: true
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    params: [0.5]
+                    type: lt
+                  operator:
+                    type: and
+                  query:
+                    params: [C]
+                  reducer:
+                    params: []
+                    type: last
+                  type: query

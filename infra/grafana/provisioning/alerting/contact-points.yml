@@ -1,0 +1,13 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: opsmemory-backend-webhook
+    receivers:
+      - uid: opsmemory-webhook-receiver
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: http://backend:4000/api/v1/webhooks/grafana
+          httpMethod: POST
+          maxAlerts: 20

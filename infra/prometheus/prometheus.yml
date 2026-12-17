@@ -1,0 +1,47 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  - job_name: 'user-service'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['user-service:4101']
+        labels:
+          service: 'user-service'
+          environment: 'simulation'
+
+  - job_name: 'order-service'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['order-service:4102']
+        labels:
+          service: 'order-service'
+          environment: 'simulation'
+
+  - job_name: 'payment-service'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['payment-service:4103']
+        labels:
+          service: 'payment-service'
+          environment: 'simulation'
+
+  - job_name: 'opsmemory-dynamic-services'
+    file_sd_configs:
+      - files:
+          - '/etc/prometheus/targets/dynamic-services.json'
+        refresh_interval: 5s
+    relabel_configs:
+      - source_labels: [opsmemory_metrics_path]
+        regex: (.+)
+        target_label: __metrics_path__
+      - source_labels: [opsmemory_scheme]
+        regex: (https?)
+        target_label: __scheme__
+      - regex: opsmemory_metrics_path|opsmemory_scheme
+        action: labeldrop

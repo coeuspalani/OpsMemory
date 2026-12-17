@@ -1,0 +1,24 @@
+{
+  "name": "opsmemory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpsMemory - AI-powered Incident Intelligence Platform for Site Reliability Engineering teams",
+  "workspaces": [
+    "shared",
+    "backend",
+    "frontend",
+    "services/*"
+  ],
+  "scripts": {
+    "dev:backend": "npm run dev --workspace=backend",
+    "dev:frontend": "npm run dev --workspace=frontend",
+    "build": "npm run build --workspace=shared && npm run build --workspace=@opsmemory/service-kit && npm run build --workspace=backend && npm run build --workspace=frontend && npm run build --workspace=@opsmemory/user-service && npm run build --workspace=@opsmemory/order-service && npm run build --workspace=@opsmemory/payment-service",
+    "typecheck": "npm run build --workspace=shared && npm run build --workspace=@opsmemory/service-kit && npm run typecheck --workspace=backend && npm run typecheck --workspace=frontend && npm run typecheck --workspace=@opsmemory/user-service && npm run typecheck --workspace=@opsmemory/order-service && npm run typecheck --workspace=@opsmemory/payment-service",
+    "test": "npm run test --workspace=shared && npm run test --workspace=backend && npm run test --workspace=@opsmemory/service-kit",
+    "db:migrate": "npm run db:migrate --workspace=backend"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
